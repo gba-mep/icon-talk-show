@@ -1,0 +1,11 @@
+build/
+dist/
+設定.json
+錯誤.log
+錯誤.log.1
+__pycache__/
+*.pyc
+*.zip
+我的語料.txt
+聊天紀錄_*.txt
+分享卡_*.png
