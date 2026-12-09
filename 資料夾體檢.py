@@ -50,9 +50,29 @@ NAME_RULES = [
     ("雙擊空格", re.compile(r"  +|\u3000")),
     ("前後空格", re.compile(r"^\s|\s$")),
     ("超長檔名", None),          # 長度 > 100 另判
-    ("特殊字元", re.compile(r"[#%&{}<>*?/$!'\"@+`|=\r\n]")),
+    # 只判 Windows 非法字元與控制字元；' & + = （）等工程常見合法符號不算問題
+    ("特殊字元", re.compile(r'[<>:"/\\|?*\x00-\x1f]')),
     ("全大寫", re.compile(r"^[\x20-\x7e]+$")),
 ]
+
+# 工程編號惯例（EL-004、IMG_2026、SCAN0001…）不算「全大寫喊叫」
+_ENG_CODE_RE = re.compile(r"^[A-Z]{1,5}[-_ ]?\d")
+_SEQ_RE = re.compile(r"^(.*?)[ _\-]?(\d{1,3})$")
+
+
+def _is_sequence_family(names):
+    """scheme_1..scheme_8 這類有序序列圖／分頁檔，不是版本堆。"""
+    bases, nums = set(), []
+    for n in names:
+        m = _SEQ_RE.match(os.path.splitext(n)[0])
+        if not m:
+            return False
+        bases.add(m.group(1))
+        nums.append(int(m.group(2)))
+    if len(bases) != 1 or len(nums) < 3:
+        return False
+    nums.sort()
+    return all(b - a <= 2 for a, b in zip(nums, nums[1:]))
 
 
 def _norm_base(name):
@@ -142,6 +162,8 @@ def run_audit(path, months=12, max_files=300000):
         names = {x["name"] for x in g}
         if len(names) < 2:
             continue
+        if _is_sequence_family(names):
+            continue
         g_sorted = sorted(g, key=lambda x: x["mtime"])
         vstacks.append({
             "dir": d, "key": key, "n": len(g),
@@ -194,9 +216,12 @@ def run_audit(path, months=12, max_files=300000):
                     hits.append(label)
                 continue
             if label == "全大寫":
-                # 純 ASCII 檔名卻全大寫（>6 字元）才算怪
+                # 只判「無空格連寫大寫」喊叫檔名；純數字、帶空格的大寫標題、工程編號皆豁免
                 stem = os.path.splitext(nm)[0]
-                if len(stem) > 6 and stem.isascii() and stem.upper() == stem and stem.isalpha() is False:
+                letters = sum(c.isalpha() for c in stem)
+                if (len(stem) > 6 and stem.isascii() and stem.upper() == stem
+                        and letters >= 6 and " " not in stem
+                        and not _ENG_CODE_RE.match(stem)):
                     hits.append(label)
                 continue
             if rx.search(nm):
